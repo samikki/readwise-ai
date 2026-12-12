@@ -12,6 +12,7 @@ _LIST_URL = "https://readwise.io/api/v3/list/"
 _SAVE_URL = "https://readwise.io/api/v3/save/"
 _DELETE_URL = "https://readwise.io/api/v3/delete/"
 _MAX_RETRIES = 5
+_TIMEOUT = 60  # seconds per HTTP request
 
 
 def _retry_delay(response: requests.Response, attempt: int) -> int:
@@ -29,6 +30,7 @@ def _get_with_retry(url: str, params: dict) -> Optional[requests.Response]:
             url=url,
             params=params,
             headers={"Authorization": f"Token {READWISE_TOKEN}"},
+            timeout=_TIMEOUT,
         )
         if response.status_code == 200:
             return response
@@ -95,6 +97,7 @@ def save_document(content: dict) -> bool:
     response = requests.post(
         url=_SAVE_URL,
         headers={"Authorization": f"Token {READWISE_TOKEN}"},
+        timeout=_TIMEOUT,
         json=content,
     )
     if response.status_code == 201:
@@ -146,6 +149,7 @@ def delete_document(doc_id: str) -> bool:
         response = requests.delete(
             url=f"{_DELETE_URL}{doc_id}/",
             headers={"Authorization": f"Token {READWISE_TOKEN}"},
+            timeout=_TIMEOUT,
         )
         if response.status_code != 429 or attempt == _MAX_RETRIES:
             break

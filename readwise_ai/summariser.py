@@ -1,3 +1,4 @@
+import html
 import json
 import logging
 import re
@@ -22,6 +23,7 @@ from .config import (
     WATCH_URL_PREFIX,
 )
 from .openai_client import client
+from .sanitise import sanitise_html
 
 logger = logging.getLogger(__name__)
 
@@ -120,7 +122,9 @@ def filter_and_prioritise(
                 "tags": tags,
                 "summary": _sanitise_text(doc.get("summary")),
                 "site_name": _sanitise_text(doc.get("site_name")),
-                "source_url": doc.get("source_url"),
+                # Only web links; Reader's internal mailto: URLs for newsletters are
+                # dropped so the model links those through readwise_url instead.
+                "source_url": src if (src := doc.get("source_url") or "").startswith(("https://", "http://")) else None,
                 "published_date": doc.get("published_date"),
                 "text": html_to_text(doc.get("html_content")),
             }
@@ -248,7 +252,8 @@ def generate_html_summary(docs: list[dict], model: str = OPENAI_MODEL) -> str:
     body = response.choices[0].message.content
     if not body:
         raise RuntimeError("Model returned an empty briefing")
-    return f"<html><body>{body}</body></html>"
+    allowed_urls = {u for d in docs for u in (d.get("source_url"), d.get("readwise_url")) if u}
+    return f"<html><body>{sanitise_html(body, allowed_urls)}</body></html>"
 
 
 def build_readwise_payload(html: str, source: str) -> dict:
@@ -305,7 +310,7 @@ def build_watch_payload(text: str, source: str) -> dict:
     timestamp = datetime.now().isoformat()
     date_title = timestamp[:10].replace("-", ".")
     # Wrap plain text in minimal HTML for Readwise (preserving line breaks)
-    html_body = text.replace("\n", "<br>\n")
+    html_body = html.escape(text, quote=False).replace("\n", "<br>\n")
     return {
         "url": f"{WATCH_URL_PREFIX}{timestamp}",
         "title": f"{READER_NAME}'s watch briefing on {date_title}",
