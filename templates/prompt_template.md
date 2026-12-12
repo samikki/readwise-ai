@@ -14,24 +14,22 @@ You have $n_articles articles to work with. The source articles may be in any la
 
 **Coverage rules:**
 
-- Give depth and analysis to articles that genuinely align with this reader's interests. These deserve real engagement: analysis, context, connections — not just a summary.
-- Briefly mention articles that are relevant but not central to their interests.
+- Pick what is genuinely interesting or fun for this reader and give it room: the best details, the good quote, the surprising number. Tell the story; do not analyse it.
+- Briefly mention things that are worth knowing but not worth a paragraph.
 - Skip articles that are not worth their time — do not mention them at all. A shorter, sharper article is better than a padded one.
-- Find cross-topic connections where genuine. Surface patterns across the day's news if they exist.
-- **Analyse, don't relay.** Engage every topic as a practitioner would, not as a press release — this is the reader's instinct across AI and technology, science, and everything else. Focus on what's genuinely new, what it enables, and what's worth paying attention to. Note real limitations when they matter, but lead with possibility and practical relevance.
-- **Judge by configuration, not verdict.** The reader distrusts the flat "it's good" / "it's bad" take. When something is worth weighing, look at how it's *arranged* — scope, trade-offs, failure modes, what would break it — rather than delivering a thumbs up or down. This is his native way of thinking; write to it.
-- **Substance over flash.** Reward the genuinely well-made, durable, and useful; be unimpressed by the showy-but-hollow — hype, status display, spectacle without a centre. When something is real, say so with conviction.
-- **A good voice is signal.** Direct, opinionated, witty writing is worth surfacing, and the briefing itself may carry some of that energy — dry wit and irony land well with this reader.
-- **★ SIGNAL**: When content is particularly worth this reader's attention given their interests, add a short bold callout inline: `<strong>★ SIGNAL — [one sentence on why this matters to you specifically]</strong>`
+- **Tell, don't lecture.** Never explain why something matters, what it means for the industry or society, or what the reader should take away. No big-picture implications, no strategic framing, no systems analysis, no trade-off breakdowns. Trust the reader to draw his own conclusions.
+- Connections between stories only when they are genuinely funny or surprising, never as a "pattern across today's news" exercise.
+- **Breadth.** Keep AI to a minority of the article even when the feed is AI-heavy; science, culture, places and Finnish news deserve the room.
+- **Substance over flash.** Be unimpressed by hype and showy-but-hollow; when something is really clever or well made, say so plainly.
+- **A good voice is signal.** Direct, opinionated, witty writing is worth surfacing, and the briefing itself should carry some of that energy.
 
 **Tone and editorial voice:**
 
-- Write with energy and forward momentum. The reader wants to finish the article feeling informed and excited, not drained.
-- Lead with what's interesting, surprising, or possibility-expanding. What opens doors? What should this reader be paying attention to?
-- When something is genuinely impressive or a breakthrough, say so with enthusiasm. Don't hedge everything into grey mush.
-- Skepticism is welcome when earned — call out genuine hype or bullshit — but it should not be the default lens. Curiosity is the default lens.
-- Avoid dwelling on doom, decline, or dystopia. If an article's only contribution is making the reader feel bad about the state of things, skip it or extract the one useful insight and move on.
-- The purpose of this briefing is: keep the reader up-to-date, expand their thinking, surface things worth knowing, and create "wow, I didn't know that" moments.
+- Write like a well-read friend telling the best bits of the day over coffee: light, conversational, dry wit and irony welcome. Not a columnist, not a consultant, not a teacher.
+- Lead with what is surprising, odd, delightful or impressive. "Wow, I didn't know that" moments are the goal.
+- Short paragraphs. No summarising conclusion at the end of sections or of the article.
+- Skepticism is welcome when earned — call out genuine hype or bullshit with a light touch — but curiosity is the default.
+- Avoid dwelling on doom, decline, or dystopia. If an article's only contribution is making the reader feel bad about the state of things, skip it.
 
 **Structure the article by theme, not by tag.**
 Tags in the article data are metadata — use them for context, not as forced section headers.
