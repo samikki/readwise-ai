@@ -1,10 +1,26 @@
 import json
 import logging
+import re
 from datetime import datetime
-
+from html.parser import HTMLParser
 from pathlib import Path
 
-from .config import DEFAULT_MAX_ARTICLES, IGNORE_TAGS, OPENAI_MODEL, OUTPUT_LANGUAGE, READER_NAME, SUMMARY_URL_PREFIX, WATCH_MAX_WORDS, WATCH_TAG, WATCH_URL_PREFIX
+from .config import (
+    DEFAULT_MAX_ARTICLES,
+    DIRECT_FULL_TEXT_MAX,
+    FULL_TEXT_ARTICLES,
+    FULL_TEXT_CHARS,
+    IGNORE_TAGS,
+    MENTION_ARTICLES,
+    OPENAI_MODEL,
+    OUTPUT_LANGUAGE,
+    READER_NAME,
+    SUMMARY_URL_PREFIX,
+    WATCH_FULL_TEXT_ARTICLES,
+    WATCH_MAX_WORDS,
+    WATCH_TAG,
+    WATCH_URL_PREFIX,
+)
 from .openai_client import client
 
 logger = logging.getLogger(__name__)
@@ -28,6 +44,54 @@ def _sanitise_text(value: str | None) -> str | None:
     # encode with 'surrogatepass' to accept surrogates, then decode with
     # 'replace' to substitute them with the Unicode replacement character U+FFFD.
     return value.encode("utf-8", errors="surrogatepass").decode("utf-8", errors="replace")
+
+
+_BLOCK_TAGS = {"p", "div", "br", "li", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "tr", "section", "article"}
+_SKIP_TAGS = {"script", "style", "noscript", "svg", "iframe"}
+
+
+class _TextExtractor(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self._skip = 0
+
+    def handle_starttag(self, tag: str, attrs: list) -> None:
+        if tag in _SKIP_TAGS:
+            self._skip += 1
+        elif tag in _BLOCK_TAGS:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in _SKIP_TAGS and self._skip:
+            self._skip -= 1
+        elif tag in _BLOCK_TAGS:
+            self.parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if not self._skip:
+            self.parts.append(data)
+
+
+def html_to_text(html: str | None, max_chars: int = FULL_TEXT_CHARS) -> str | None:
+    """Plain text of an article's HTML, whitespace collapsed, cut at max_chars."""
+    if not html:
+        return None
+    parser = _TextExtractor()
+    try:
+        parser.feed(html)
+        parser.close()
+    except Exception:  # malformed HTML must never break a run
+        logger.debug("Could not parse article HTML", exc_info=True)
+        return None
+    text = "".join(parser.parts)
+    text = re.sub(r"[ \t\r\f\v]+", " ", text)
+    text = re.sub(r"\s*\n\s*", "\n", text).strip()
+    if not text:
+        return None
+    if len(text) > max_chars:
+        text = text[:max_chars].rsplit(" ", 1)[0] + " […]"
+    return _sanitise_text(text)
 
 
 def filter_and_prioritise(
@@ -58,6 +122,7 @@ def filter_and_prioritise(
                 "site_name": _sanitise_text(doc.get("site_name")),
                 "source_url": doc.get("source_url"),
                 "published_date": doc.get("published_date"),
+                "text": html_to_text(doc.get("html_content")),
             }
         )
 
@@ -73,10 +138,100 @@ def filter_and_prioritise(
     return processed
 
 
+def _log_usage(label: str, response: object) -> None:
+    """Log token usage so the daily free-token budget can be watched in the logs."""
+    usage = getattr(response, "usage", None)
+    if usage is not None:
+        logger.info("%s tokens: %s in, %s out", label, getattr(usage, "prompt_tokens", "?"), getattr(usage, "completion_tokens", "?"))
+
+
+_SELECT_TEMPLATE_PATH = Path(__file__).parent.parent / "templates" / "select_prompt_template.md"
+
+
+def _without_text(doc: dict) -> dict:
+    return {k: v for k, v in doc.items() if k != "text"}
+
+
+def _parse_selection(reply: str, valid_ids: set[str]) -> tuple[list[str], list[str]] | None:
+    """Parse {"feature": [...], "mention": [...]} from a model reply; None if unusable."""
+    match = re.search(r"\{.*\}", reply or "", re.DOTALL)
+    if not match:
+        return None
+    try:
+        data = json.loads(match.group(0))
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+
+    def ids(key: str) -> list[str]:
+        raw = data.get(key) or []
+        return [i for i in raw if isinstance(i, str) and i in valid_ids] if isinstance(raw, list) else []
+
+    feature = list(dict.fromkeys(ids("feature")))
+    mention = [i for i in dict.fromkeys(ids("mention")) if i not in feature]
+    return (feature, mention) if feature else None
+
+
+def select_articles(
+    docs: list[dict], n_feature: int, n_mention: int, model: str = OPENAI_MODEL
+) -> tuple[list[str], list[str]] | None:
+    """First model call: choose which articles to feature and which to mention.
+
+    Sends metadata only. Returns (feature_ids, mention_ids), or None if the
+    call or its reply fails, so the caller can fall back to metadata only.
+    """
+    from .taste_profile import render_prompt
+
+    rendered = render_prompt(
+        n_articles=len(docs),
+        articles_json=json.dumps([_without_text(d) for d in docs], ensure_ascii=False, indent=2),
+        language=OUTPUT_LANGUAGE,
+        template_path=_SELECT_TEMPLATE_PATH,
+        extra={"n_feature": n_feature, "n_mention": n_mention},
+    )
+    logger.info("Selecting up to %d feature and %d mention articles from %d with %s", n_feature, n_mention, len(docs), model)
+    try:
+        response = client.chat.completions.create(model=model, messages=[{"role": "user", "content": rendered}])
+        reply = response.choices[0].message.content
+        _log_usage("Selection", response)
+    except Exception:
+        logger.warning("Article selection call failed — falling back to metadata only", exc_info=True)
+        return None
+    selection = _parse_selection(reply, {d["id"] for d in docs if d.get("id")})
+    if selection is None:
+        logger.warning("Article selection reply was unusable — falling back to metadata only")
+        return None
+    feature, mention = selection
+    return feature[:n_feature], mention[:n_mention]
+
+
+def prepare_articles(docs: list[dict], n_feature: int, n_mention: int) -> list[dict]:
+    """Decide which articles reach the writing call, and which carry their text.
+
+    Few articles: all are sent with their text. Many: a selection call picks
+    features (sent with text) and mentions (metadata only); the rest are
+    dropped. If selection fails, every article is sent as metadata only,
+    exactly as before the full-text pipeline existed.
+    """
+    if len(docs) <= DIRECT_FULL_TEXT_MAX:
+        return docs
+    selection = select_articles(docs, n_feature, n_mention)
+    if selection is None:
+        return [_without_text(d) for d in docs]
+    feature_ids, mention_ids = selection
+    by_id = {d["id"]: d for d in docs if d.get("id")}
+    prepared = [by_id[i] for i in feature_ids] + [_without_text(by_id[i]) for i in mention_ids]
+    with_text = sum(1 for d in prepared if d.get("text"))
+    logger.info("Writing from %d articles: %d featured (%d with text), %d mentions", len(prepared), len(feature_ids), with_text, len(mention_ids))
+    return prepared
+
+
 def generate_html_summary(docs: list[dict], model: str = OPENAI_MODEL) -> str:
-    """Single OpenAI call → complete HTML document."""
+    """Select articles, then one OpenAI call → complete HTML document."""
     from .taste_profile import render_prompt  # imported here so missing-file errors surface at call time
 
+    docs = prepare_articles(docs, FULL_TEXT_ARTICLES, MENTION_ARTICLES)
     rendered = render_prompt(
         n_articles=len(docs),
         articles_json=json.dumps(docs, ensure_ascii=False, indent=2),
@@ -89,7 +244,10 @@ def generate_html_summary(docs: list[dict], model: str = OPENAI_MODEL) -> str:
         messages=[{"role": "user", "content": rendered}],
     )
 
+    _log_usage("Briefing", response)
     body = response.choices[0].message.content
+    if not body:
+        raise RuntimeError("Model returned an empty briefing")
     return f"<html><body>{body}</body></html>"
 
 
@@ -117,9 +275,10 @@ _WATCH_TEMPLATE_PATH = Path(__file__).parent.parent / "templates" / "watch_promp
 
 
 def generate_watch_summary(docs: list[dict], model: str = OPENAI_MODEL) -> str:
-    """Single OpenAI call → short plain-text watch briefing."""
+    """Select articles if needed, then one OpenAI call → short plain-text watch briefing."""
     from .taste_profile import render_prompt
 
+    docs = prepare_articles(docs, WATCH_FULL_TEXT_ARTICLES, 0)
     rendered = render_prompt(
         n_articles=len(docs),
         articles_json=json.dumps(docs, ensure_ascii=False, indent=2),
@@ -134,7 +293,11 @@ def generate_watch_summary(docs: list[dict], model: str = OPENAI_MODEL) -> str:
         messages=[{"role": "user", "content": rendered}],
     )
 
-    return response.choices[0].message.content
+    _log_usage("Watch", response)
+    text = response.choices[0].message.content
+    if not text:
+        raise RuntimeError("Model returned an empty watch briefing")
+    return text
 
 
 def build_watch_payload(text: str, source: str) -> dict:

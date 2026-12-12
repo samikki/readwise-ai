@@ -38,6 +38,7 @@ def render_prompt(
     language: str,
     template_path: Path | None = None,
     max_words: int | None = None,
+    extra: dict[str, str | int] | None = None,
 ) -> str:
     """Load profile + template from disk and render the final prompt.
 
@@ -47,6 +48,7 @@ def render_prompt(
         max_words: Target word count, substituted for $max_words in templates
             that use it (e.g. the watch template). Templates that omit the
             placeholder ignore it.
+        extra: Additional template placeholders (e.g. for the selection template).
     """
     local = load_local_profile()
     local_block = f"\n\n---\n\n{local}" if local else ""
@@ -61,4 +63,5 @@ def render_prompt(
         articles_json=articles_json,
         language=language,
         max_words="" if max_words is None else max_words,
+        **(extra or {}),
     )

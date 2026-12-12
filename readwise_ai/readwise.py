@@ -14,6 +14,14 @@ _DELETE_URL = "https://readwise.io/api/v3/delete/"
 _MAX_RETRIES = 5
 
 
+def _retry_delay(response: requests.Response, attempt: int) -> int:
+    """Seconds to wait after a 429: Retry-After if numeric, else exponential back-off."""
+    try:
+        return int(response.headers.get("Retry-After", ""))
+    except (TypeError, ValueError):
+        return 10 * (2 ** (attempt - 1))
+
+
 def _get_with_retry(url: str, params: dict) -> Optional[requests.Response]:
     """GET with exponential back-off on 429."""
     for attempt in range(1, _MAX_RETRIES + 1):
@@ -28,7 +36,7 @@ def _get_with_retry(url: str, params: dict) -> Optional[requests.Response]:
             if attempt == _MAX_RETRIES:
                 logger.error("Rate-limited: giving up after %d retries", _MAX_RETRIES)
                 return None
-            delay = int(response.headers.get("Retry-After", 10 * (2 ** (attempt - 1))))
+            delay = _retry_delay(response, attempt)
             logger.warning(
                 "Rate-limited (429). Waiting %ds (attempt %d/%d)", delay, attempt, _MAX_RETRIES
             )
@@ -42,8 +50,16 @@ def _get_with_retry(url: str, params: dict) -> Optional[requests.Response]:
 def fetch_documents(
     updated_after: Optional[str] = None,
     location: Optional[str] = None,
+    tag: Optional[str] = None,
+    with_html: bool = False,
 ) -> list[dict]:
-    """Fetch all documents from Readwise Reader, handling pagination."""
+    """Fetch all documents from Readwise Reader, handling pagination.
+
+    Args:
+        tag: Only documents carrying this tag. Reader tag keys are the
+            lower-cased tag names, so the name is lower-cased here.
+        with_html: Include each document's full ``html_content``.
+    """
     full_data: list[dict] = []
     next_page_cursor: Optional[str] = None
 
@@ -55,6 +71,10 @@ def fetch_documents(
             params["updatedAfter"] = updated_after
         if location:
             params["location"] = location
+        if tag:
+            params["tag"] = tag.lower()
+        if with_html:
+            params["withHtmlContent"] = "true"
 
         response = _get_with_retry(_LIST_URL, params)
         if response is None:
@@ -122,10 +142,16 @@ def fetch_highlighted_urls(url_prefix: str) -> Optional[set[str]]:
 
 def delete_document(doc_id: str) -> bool:
     """Delete a document from Readwise Reader by ID. Returns True on success."""
-    response = requests.delete(
-        url=f"{_DELETE_URL}{doc_id}/",
-        headers={"Authorization": f"Token {READWISE_TOKEN}"},
-    )
+    for attempt in range(1, _MAX_RETRIES + 1):
+        response = requests.delete(
+            url=f"{_DELETE_URL}{doc_id}/",
+            headers={"Authorization": f"Token {READWISE_TOKEN}"},
+        )
+        if response.status_code != 429 or attempt == _MAX_RETRIES:
+            break
+        delay = _retry_delay(response, attempt)
+        logger.warning("Delete rate-limited (429). Waiting %ds (attempt %d/%d)", delay, attempt, _MAX_RETRIES)
+        time.sleep(delay)
     if response.status_code in (200, 204):
         logger.info("Deleted document: %s", doc_id)
         return True

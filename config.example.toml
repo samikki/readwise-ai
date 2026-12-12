@@ -16,6 +16,14 @@ sources = ["feed", "later"]
 max_articles = 100
 # Auto-delete generated summaries older than this many days from Readwise
 summary_retention_days = 7
+# Full-text pipeline: when there are more than direct_full_text_max articles,
+# a first model call picks full_text_articles to feature (sent with their text)
+# and mention_articles for one-line mentions; the rest are skipped.
+# Article text is cut at full_text_chars characters.
+full_text_articles = 15
+mention_articles = 25
+full_text_chars = 4000
+direct_full_text_max = 25
 
 [tags]
 # Articles tagged with any of these are excluded entirely from the briefing

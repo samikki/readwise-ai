@@ -25,6 +25,15 @@ DEFAULT_SOURCES: list[str] = _cfg["fetch"]["sources"]
 DEFAULT_MAX_ARTICLES: int = _cfg["fetch"]["max_articles"]
 SUMMARY_RETENTION_DAYS: int = _cfg["fetch"]["summary_retention_days"]
 
+# Full-text pipeline (optional keys, safe defaults). With more candidate
+# articles than DIRECT_FULL_TEXT_MAX, a first model call picks which to
+# feature (sent with their text) and which to mention (metadata only).
+FULL_TEXT_ARTICLES: int = _cfg["fetch"].get("full_text_articles", 15)
+MENTION_ARTICLES: int = _cfg["fetch"].get("mention_articles", 25)
+FULL_TEXT_CHARS: int = _cfg["fetch"].get("full_text_chars", 4000)
+DIRECT_FULL_TEXT_MAX: int = _cfg["fetch"].get("direct_full_text_max", 25)
+WATCH_FULL_TEXT_ARTICLES: int = 6
+
 IGNORE_TAGS: list[str] = _cfg["tags"]["ignore"]
 
 OUTPUT_LANGUAGE: str = _cfg["output"]["language"]

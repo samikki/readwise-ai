@@ -4,7 +4,7 @@
 import argparse
 import logging
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from readwise_ai.config import (
     DEFAULT_DAYS,
@@ -79,12 +79,12 @@ def parse_args() -> argparse.Namespace:
 
 
 def _fetch_all_sources(sources: list[str], updated_after: str) -> list[dict]:
-    """Fetch documents from multiple Readwise locations, deduplicate by id."""
+    """Fetch documents (with full HTML) from multiple Readwise locations, deduplicate by id."""
     all_docs: list[dict] = []
     seen_ids: set[str] = set()
 
     for source in sources:
-        raw = fetch_documents(updated_after=updated_after, location=source)
+        raw = fetch_documents(updated_after=updated_after, location=source, with_html=True)
         for doc in raw:
             doc_id = doc.get("id", "")
             if doc_id and doc_id not in seen_ids:
@@ -134,9 +134,9 @@ def _cleanup_old_summaries(
         logger.warning("Highlight check failed — skipping summary cleanup")
         return 0
 
-    # Fetch documents from the last 60 days to find candidates — bounded search
+    # Fetch only documents carrying the tag, from the last 60 days — bounded search
     search_after = (datetime.now() - timedelta(days=60)).isoformat()
-    docs = fetch_documents(updated_after=search_after)
+    docs = fetch_documents(updated_after=search_after, tag=tag)
 
     deleted = 0
     preserved = 0
@@ -211,7 +211,7 @@ def _cleanup_keep_latest(
         return 0
 
     search_after = (datetime.now() - timedelta(days=60)).isoformat()
-    docs = fetch_documents(updated_after=search_after)
+    docs = fetch_documents(updated_after=search_after, tag=tag)
 
     # Find matching documents with their dates
     candidates: list[tuple[str, str, str, str]] = []  # (date_str, doc_id, title, source_url)
@@ -270,7 +270,7 @@ def _run_summary(args: argparse.Namespace) -> None:
     """Generate the full HTML briefing (existing behaviour)."""
     _cleanup_old_summaries(SUMMARY_RETENTION_DAYS, dry_run=args.dry_run)
 
-    updated_after = (datetime.now() - timedelta(days=args.days)).isoformat()
+    updated_after = (datetime.now(timezone.utc) - timedelta(days=args.days)).isoformat()
     raw_docs = _fetch_all_sources(args.sources, updated_after)
 
     if not raw_docs:
@@ -303,7 +303,7 @@ def _run_summary(args: argparse.Namespace) -> None:
 
 def _run_watch(args: argparse.Namespace) -> None:
     """Generate a short watch summary."""
-    updated_after = (datetime.now() - timedelta(hours=WATCH_HOURS)).isoformat()
+    updated_after = (datetime.now(timezone.utc) - timedelta(hours=WATCH_HOURS)).isoformat()
     raw_docs = _fetch_all_sources(args.sources, updated_after)
 
     if not raw_docs:
